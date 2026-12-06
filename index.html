@@ -1,0 +1,253 @@
+
+
+<!DOCTYPE html>
+
+<html lang="ru">
+
+<head>
+
+<meta charset="UTF-8">
+
+<meta name="viewport" content="width=device-width,initial-scale=1">
+
+<title>Binance Smart Ratio</title>
+
+<script src="https://unpkg.com/lightweight-charts@4.2.2/dist/lightweight-charts.standalone.production.js"></script>
+
+<style>
+
+body{margin:0;background:#10151e;color:white;font:15px Arial}
+
+header{padding:16px;font-size:22px;font-weight:bold}
+
+.controls{display:flex;gap:8px;padding:10px;flex-wrap:wrap}
+
+select,button{background:#252d3a;color:white;padding:12px;border:1px solid #526078;border-radius:7px}
+
+#chart{height:65vh;min-height:400px}
+
+.info{padding:12px;line-height:2}
+
+.green{color:#22c987}.red{color:#ff596b}
+
+</style>
+
+</head>
+
+<body>
+
+<header>BINANCE SMART RATIO</header>
+
+<div class="controls">
+
+<input id="symbol" value="ONDOUSDT" placeholder="Монета"
+
+style="width:115px;background:#252d3a;color:white;padding:10px;border:1px solid #526078;border-radius:7px">
+
+<select id="period">
+
+<option value="5m">5 минут</option>
+
+<option value="15m">15 минут</option>
+
+<option value="1h" selected>1 час</option>
+
+<option value="4h">4 часа</option>
+
+<option value="1d">1 день</option>
+
+</select>
+
+<button onclick="loadData()">Обновить</button>
+
+</div>
+
+<div class="info" id="info">Загрузка данных...</div>
+
+<div id="chart"></div>
+
+<script>
+
+const chart=LightweightCharts.createChart(
+
+document.getElementById('chart'),{
+
+layout:{background:{color:'#10151e'},textColor:'#d5dbea'},
+
+grid:{vertLines:{color:'#202938'},horzLines:{color:'#202938'}},
+
+rightPriceScale:{visible:true},
+
+leftPriceScale:{visible:true},
+
+timeScale:{timeVisible:true,secondsVisible:false},
+
+crosshair:{mode:1}
+
+});
+
+const candles=chart.addCandlestickSeries({
+
+upColor:'#20bd85',downColor:'#ef5265',
+
+borderVisible:false,wickUpColor:'#20bd85',
+
+wickDownColor:'#ef5265'
+
+});
+
+const longs=chart.addLineSeries({
+
+color:'#28d69a',lineWidth:2,
+
+priceScaleId:'left',
+
+title:'LONG %',
+
+});
+
+longs.priceScale().applyOptions({
+
+scaleMargins:{top:0.1,bottom:0.1}
+
+});
+
+const shorts=chart.addLineSeries({
+
+color:'#ff596b',lineWidth:2,
+
+priceScaleId:'left',
+
+title:'SHORT %',
+
+});
+
+shorts.priceScale().applyOptions({
+
+scaleMargins:{top:0.1,bottom:0.1}
+
+});
+
+chart.applyOptions({
+
+leftPriceScale:{visible:true},
+
+rightPriceScale:{visible:true}
+
+});
+
+const info=document.getElementById('info');
+
+async function loadData(){
+
+ const symbol=document.getElementById('symbol').value
+
+ .trim().toUpperCase();
+
+ const period=document.getElementById('period').value;
+
+ info.textContent='Загружаю данные Binance...';
+
+ try{
+
+ const base='https://fapi.binance.com';
+
+ const [k,r]=await Promise.all([
+
+ fetch(`${base}/fapi/v1/klines?symbol=${symbol}&interval=${period}&limit=500`),
+
+ fetch(`${base}/futures/data/topLongShortPositionRatio?symbol=${symbol}&period=${period}&limit=500`)
+
+ ]);
+
+ if(!k.ok||!r.ok) throw Error('Binance не вернул данные. Проверь название монеты.');
+
+ const kd=await k.json();
+
+ const rd=await r.json();
+
+ if(!kd.length||!rd.length) throw Error('Нет данных для этой пары.');
+
+ candles.setData(kd.map(x=>({
+
+ time:x[0]/1000,
+
+ open:+x[1],high:+x[2],low:+x[3],close:+x[4]
+
+ })));
+
+ const ld=rd.map(x=>{
+
+ const ratio=+x.longShortRatio;
+
+ const long=100*ratio/(1+ratio);
+
+ return {time:x.timestamp/1000,value:long};
+
+ });
+
+ longs.setData(ld);
+
+ shorts.setData(ld.map(x=>({time:x.time,value:100-x.value})));
+
+ chart.timeScale().fitContent();
+
+ const last=ld[ld.length-1];
+
+ const price=+kd[kd.length-1][4];
+
+ info.innerHTML=`<b>${symbol}</b><br>
+
+ Цена: $${price}<br>
+
+ <span class="green">LONG: ${last.value.toFixed(2)}%</span><br>
+
+ <span class="red">SHORT: ${(100-last.value).toFixed(2)}%</span><br>
+
+ <small>Binance Futures · Последнее обновление: ${new Date().toLocaleTimeString()}</small>`;
+
+ }catch(e){
+
+ info.textContent='Ошибка: '+e.message;
+
+ }
+
+}
+
+chart.subscribeCrosshairMove(param=>{
+
+ if(!param.time)return;
+
+ const c=param.seriesData.get(candles);
+
+ const l=param.seriesData.get(longs);
+
+ const s=param.seriesData.get(shorts);
+
+ if(c&&l&&s){
+
+ info.innerHTML=`Цена: $${c.close}<br>
+
+ <span class="green">LONG: ${l.value.toFixed(2)}%</span><br>
+
+ <span class="red">SHORT: ${s.value.toFixed(2)}%</span>`;
+
+ }
+
+});
+
+loadData();
+
+setInterval(loadData,60000);
+
+window.addEventListener('resize',()=>{
+
+ chart.applyOptions({width:document.getElementById('chart').clientWidth});
+
+});
+
+</script>
+
+</body>
+
+</html>
